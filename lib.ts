@@ -6,6 +6,7 @@
  */
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { access, chmod, mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -511,6 +512,82 @@ export async function scaffoldProject(options: ScaffoldOptions): Promise<Scaffol
 	await saveState(state);
 
 	return { path: targetDir, written, skipped, projectRoot: replacements.PROJECT_ROOT, includeInit };
+}
+
+// ---------------------------------------------------------------------------
+// zvec-grep (zg) integration
+//
+// Keep the zg index next to the harness workspace while indexing the code in
+// the harness's projectRoot. zg stores the index at `manifest.path`, so writing
+// a minimal manifest with `path = <harness>/.zvec-grep` and
+// `rootPaths = [projectRoot]` lets `zg index` (run with cwd = harness) index the
+// code but keep the .zvec-grep folder alongside pi-harness.
+// ---------------------------------------------------------------------------
+
+export interface ZgWorkspaceTarget {
+	name: string;
+	/** Harness workspace directory. */
+	path: string;
+	/** Code repository the harness describes. */
+	projectRoot: string;
+}
+
+export interface ZgIndexResult {
+	ok: boolean;
+	home: string;
+	message: string;
+}
+
+/** Create/refresh the zvec-grep index that pi-zg reads for a harness. */
+export async function ensureZgWorkspace(target: ZgWorkspaceTarget): Promise<ZgIndexResult> {
+	const home = join(target.path, ".zvec-grep");
+	const manifestPath = join(home, "manifest.json");
+	await mkdir(home, { recursive: true });
+
+	const now = Date.now();
+	const existing = await readJson<Record<string, unknown> | undefined>(manifestPath, undefined);
+	const manifest: Record<string, unknown> =
+		existing && typeof existing === "object"
+			? existing
+			: {
+					manifestVersion: 1,
+					id: randomUUID(),
+					name: target.name,
+					path: home,
+					rootPaths: [],
+					indexPolicy: "enabled",
+					embedding: null,
+					indexVersion: null,
+					createdTime: now,
+					updatedTime: now,
+					embeddingRuntime: {},
+				};
+
+	const projectRoot = resolve(target.projectRoot);
+	// Point the index at exactly the harness's code root.
+	manifest.rootPaths = [{ absolutePath: projectRoot, recursive: true }];
+
+	manifest.path = home;
+	manifest.manifestVersion = manifest.manifestVersion ?? 1;
+	manifest.id = manifest.id ?? randomUUID();
+	manifest.name = manifest.name ?? target.name;
+	manifest.indexPolicy = manifest.indexPolicy === "disabled" ? "enabled" : (manifest.indexPolicy ?? "enabled");
+	manifest.createdTime = manifest.createdTime ?? now;
+	manifest.updatedTime = now;
+	manifest.embeddingRuntime = manifest.embeddingRuntime ?? {};
+	await writeText(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
+	try {
+		const { stdout, stderr } = await execFileAsync("zg", ["index", "--mode", "direct"], {
+			cwd: target.path,
+			timeout: 300_000,
+			maxBuffer: 16 * 1024 * 1024,
+		});
+		return { ok: true, home, message: (stdout || stderr).trim() };
+	} catch (error) {
+		const err = error as { stderr?: string; stdout?: string; message?: string };
+		return { ok: false, home, message: (err.stderr || err.stdout || err.message || "zg index failed").trim() };
+	}
 }
 
 // ---------------------------------------------------------------------------

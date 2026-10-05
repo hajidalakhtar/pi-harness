@@ -39,11 +39,11 @@ State (active project + registry) lives at
 
 | Command | Purpose |
 |---|---|
-| `/ha-init <name> [--force] [--no-init] [--agent-file=CLAUDE.md] [--project-root=/path]` | Scaffold `~/pi-harness/<name>` and make it active (`--no-init` skips `init.sh`) |
+| `/ha-init <name> [--force] [--no-init] [--agent-file=CLAUDE.md] [--project-root=/path]` | Scaffold `~/pi-harness/<name>`, make it active, and build its zg index (`--no-init` skips `init.sh`) |
 | `/ha-use [name]` | Switch the active harness (picker when no name) |
 | `/ha-list` | List harness workspaces |
 | `/ha-status [name]` | Show active harness + feature state |
-| `/ha-learn [name] [--root=/path] [--scan-only] [--max-files=N]` | Scan the source code and seed the harness docs + feature candidates |
+| `/ha-learn [name] [--root=/path] [--scan-only] [--max-files=N]` | Scan the source code and seed the harness docs + feature candidates, then refresh the zg index |
 | `/ha-edit [name] [--name=NEW] [--path=/new/dir] [--project-root=/src]` | Rename a harness and/or change its workspace path or source root |
 | `/ha-validate [name]` | Score the harness across the five subsystems |
 | `/ha-disable` | Turn pi-harness off (stop harness injection) |
@@ -93,6 +93,21 @@ rejected.
 Start Pi with `--no-harness` to disable pi-harness for a single run without
 changing the persisted setting. `/ha-disable` and `/ha-enable` persist the
 toggle in `~/.pi/agent/pi-harness-state.json`.
+
+### zvec-grep (`pi-zg`) integration
+
+`/ha-init` builds and `/ha-learn` refreshes the
+[`pi-zg`](https://github.com/KrossKinetic/pi-zg) index for the harness. The
+`.zvec-grep` folder is stored at `~/pi-harness/<name>/.zvec-grep` — right next
+to the harness docs — while the index itself covers the harness's
+`--project-root` code.
+
+`pi-zg` only works while a pi-harness project is active. With no active
+harness its tools (`zg_search`, `zg_rg`, `zg_index`, `zg_status`) are disabled,
+so create a harness with `/ha-init <name>` first.
+
+This integration lives in a local fork of pi-zg at `~/Sites/pi-zg` (installed
+as a local package), so it survives `pi update`.
 
 ## Tool: `harness`
 

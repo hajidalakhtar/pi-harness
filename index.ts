@@ -34,6 +34,7 @@ import {
 	type ValidationResult,
 	detectProjectForCwd,
 	detectRepoName,
+	ensureZgWorkspace,
 	findProjectByName,
 	getProject,
 	listProjects,
@@ -394,6 +395,12 @@ export default function piHarness(pi: ExtensionAPI) {
 			if (action === "learn") {
 				try {
 					const result = await learnProject(record, { root: params.root });
+					// Refresh the pi-zg index so semantic search reflects the freshly scanned code.
+					const zg = await ensureZgWorkspace({
+						name: record.name,
+						path: record.path,
+						projectRoot: record.projectRoot,
+					});
 					const text = [
 						`Learned ${result.root}`,
 						`Scanned: ${result.files} files, ${result.lines} lines`,
@@ -401,6 +408,7 @@ export default function piHarness(pi: ExtensionAPI) {
 						`Candidate features added: ${result.featuresAdded}`,
 						`Debt markers: ${result.todos}`,
 						`Wrote: ${result.written.join(", ")}`,
+						`zg index: ${zg.ok ? `ready (${zg.home})` : `not built - ${zg.message.split("\n")[0]}`}`,
 					].join("\n");
 					return {
 						content: [{ type: "text", text }],
@@ -570,6 +578,15 @@ export default function piHarness(pi: ExtensionAPI) {
 					force,
 					includeInit,
 				});
+				// Build the pi-zg index now so semantic search works immediately.
+				// It is stored at <harness>/.zvec-grep and indexes result.projectRoot.
+				ctx.ui.setWorkingMessage("Indexing harness project with zg...");
+				const zg = await ensureZgWorkspace({
+					name: clean,
+					path: result.path,
+					projectRoot: result.projectRoot,
+				});
+				ctx.ui.setWorkingMessage();
 				ctx.ui.setStatus("pi-harness", `harness: ${clean}`);
 				ctx.ui.notify(
 					[
@@ -577,9 +594,10 @@ export default function piHarness(pi: ExtensionAPI) {
 						`Files: ${result.written.length} written${result.skipped.length ? `, ${result.skipped.length} skipped` : ""}`,
 						`init.sh: ${result.includeInit ? "included" : "skipped (--no-init)"}`,
 						`Project root: ${result.projectRoot}`,
+						`zg index: ${zg.ok ? `ready (${zg.home})` : `not built - ${zg.message.split("\n")[0]}`}`,
 						`Next: edit feature_list.json, then ask me to read the harness index.`,
 					].join("\n"),
-					"info",
+					zg.ok ? "info" : "warning",
 				);
 			} catch (error) {
 				ctx.ui.notify(`Failed to create harness: ${(error as Error).message}`, "error");
@@ -716,6 +734,15 @@ export default function piHarness(pi: ExtensionAPI) {
 
 			try {
 				const result = await learnProject(record, { root, maxFiles });
+				// Rebuild the pi-zg index so semantic search reflects the freshly scanned code.
+				// It is stored at <harness>/.zvec-grep and indexes record.projectRoot.
+				ctx.ui.setWorkingMessage("Indexing harness project with zg...");
+				const zg = await ensureZgWorkspace({
+					name: record.name,
+					path: record.path,
+					projectRoot: record.projectRoot,
+				});
+				ctx.ui.setWorkingMessage();
 				ctx.ui.notify(
 					[
 						`Learned: ${result.root}`,
@@ -724,8 +751,9 @@ export default function piHarness(pi: ExtensionAPI) {
 						`Candidate features added: ${result.featuresAdded}`,
 						`Debt markers: ${result.todos}`,
 						`Wrote: ${result.written.join(", ")}`,
+						`zg index: ${zg.ok ? `ready (${zg.home})` : `not built - ${zg.message.split("\n")[0]}`}`,
 					],
-					"info",
+					zg.ok ? "info" : "warning",
 				);
 				if (!isTruthy(flags["scan-only"])) {
 					pi.sendUserMessage(buildLearnPrompt(record, result));
